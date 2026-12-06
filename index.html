@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chicago Grocery Store Maps</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    html, body, #map { height: 100%; margin: 0; }
+    .map-control, .map-info {
+      background: rgba(255, 255, 255, 0.92);
+      padding: 6px 8px;
+      border-radius: 4px;
+      box-shadow: 0 1px 5px #777;
+      font: 11px/1.4 Arial, sans-serif;
+    }
+    .map-info { min-width: 125px; }
+    .cart-icon { width: 18px; height: 18px; }
+  </style>
+</head>
+<body>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  // Keep your provided tile layer here.
+  const map = L.map("map").setView([41.8781, -87.6298], 11);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "&copy; OpenStreetMap contributors"
+  }).addTo(map);
+
+  // Put these GeoJSON files beside this HTML file.
+  const files = {
+    neighborhoods: "SimpChicago.geojson",
+    stores: "WGS84GROCERYSTORE.geojson",
+    hotspots: "HOTSPOT.geojson",
+    counts: "Count Grocery Store Per Neighborhood.geojson"
+  };
+
+  // Replace these filenames with your shopping-cart image files.
+  const cartImages = {
+    0: "SHOPCART0.png",
+    1: "SHOPCART1.png",
+    2: "SHOPCART2.png"
+  };
+
+  let neighborhoods, stores, hotspots, counts;
+  let activeLayer;
+
+  const info = L.control({ position: "bottomleft" });
+  info.onAdd = function () {
+    this._div = L.DomUtil.create("div", "map-info");
+    this._div.innerHTML = "Hover over a neighborhood";
+    return this._div;
+  };
+  info.addTo(map);
+
+  const slider = L.control({ position: "topright" });
+  slider.onAdd = function () {
+    const div = L.DomUtil.create("div", "map-control");
+    div.innerHTML = `
+      <label for="map-slider">Map:
+        <input id="map-slider" type="range" min="0" max="2" step="1" value="0">
+      </label>
+      <span id="map-label">Stores</span>`;
+    L.DomEvent.disableClickPropagation(div);
+    return div;
+  };
+  slider.addTo(map);
+
+  function getProperty(feature, names, fallback = "") {
+    const props = feature.properties || {};
+    for (const name of names) {
+      if (props[name] !== undefined && props[name] !== null) return props[name];
+    }
+    return fallback;
+  }
+
+  function pointInRing(point, ring) {
+    const [x, y] = point;
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if ((yi > y) !== (yj > y) &&
+          x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+
+  function pointInGeometry(point, geometry) {
+    if (!geometry) return false;
+    const { type, coordinates } = geometry;
+
+    if (type === "Polygon") {
+      return pointInRing(point, coordinates[0]) &&
+        !coordinates.slice(1).some(ring => pointInRing(point, ring));
+    }
+    if (type === "MultiPolygon") {
+      return coordinates.some(poly =>
+        pointInRing(point, poly[0]) &&
+        !poly.slice(1).some(ring => pointInRing(point, ring))
+      );
+    }
+    return false;
+  }
+
+  function countStoresInNeighborhood(feature) {
+    let total = 0;
+    stores.features.forEach(store => {
+      const geometry = store.geometry;
+      if (geometry?.type === "Point" &&
+          pointInGeometry(geometry.coordinates, feature.geometry)) total++;
+    });
+    return total;
+  }
+
+  function neighborhoodStyle() {
+    return { color: "#555", weight: 1, fillColor: "#e6e6e6", fillOpacity: 0.35 };
+  }
+
+  function addNeighborhoodHover(layer, feature) {
+    layer.on("mouseover", () => {
+      const name = getProperty(feature, ["neighborhood", "Neighborhood", "name", "NAME"], "Unknown");
+      const count = getProperty(feature, ["count", "COUNT", "store_count", "grocery_count"],
+                                countStoresInNeighborhood(feature));
+      info._div.innerHTML = `<strong>${name}</strong><br>Grocery stores: ${count}`;
+      layer.setStyle({ weight: 2, color: "#222", fillOpacity: 0.65 });
+      layer.bringToFront();
+    });
+    layer.on("mouseout", () => {
+      info._div.innerHTML = "Hover over a neighborhood";
+      neighborhoodsLayer.resetStyle(layer);
+    });
+  }
+
+  let neighborhoodsLayer;
+
+  function showStoresMap() {
+    neighborhoodsLayer = L.geoJSON(neighborhoods, {
+      style: neighborhoodStyle,
+      onEachFeature: addNeighborhoodHover
+    });
+
+    const storeLayer = L.geoJSON(stores, {
+      pointToLayer: (feature, latlng) => {
+        const value = Number(getProperty(feature, ["value", "Value", "symbol"], -1));
+        const url = cartImages[value];
+        if (!url) return L.circleMarker(latlng, { radius: 4, color: "#333" });
+
+        return L.marker(latlng, {
+          icon: L.icon({
+            iconUrl: url,
+            iconSize: [18, 18],
+            iconAnchor: [9, 9],
+            className: "cart-icon"
+          })
+        });
+      }
+    });
+
+    activeLayer = L.featureGroup([neighborhoodsLayer, storeLayer]).addTo(map);
+  }
+
+  function hotspotColor(feature) {
+    const value = Number(getProperty(feature, ["value", "VALUE", "hotspot", "zscore", "score"], 0));
+    if (value > 0) return "#d7191c";
+    if (value < 0) return "#2c7bb6";
+    return "#999999";
+  }
+
+  function showHotspots() {
+    activeLayer = L.geoJSON(hotspots, {
+      style: feature => ({
+        color: hotspotColor(feature),
+        fillColor: hotspotColor(feature),
+        weight: 1,
+        fillOpacity: 0.65
+      }),
+      onEachFeature: addNeighborhoodHover
+    }).addTo(map);
+  }
+
+  function countValue(feature) {
+    return Number(getProperty(feature, ["count", "COUNT", "grocery_count", "store_count"], 0));
+  }
+
+  function countColor(value, max) {
+    // Color-blind-friendly blue-to-yellow scale; class breaks are in steps of five.
+    const colors = ["#f7f7f7", "#d9eef2", "#a6dbe4", "#73c6cf",
+                    "#4a9eaa", "#287271", "#e6c84f", "#f0a202"];
+    const classIndex = Math.min(Math.floor(value / 5), colors.length - 1);
+    return value > max ? colors[colors.length - 1] : colors[classIndex];
+  }
+
+  function showCounts() {
+    const max = Math.max(0, ...counts.features.map(countValue));
+    activeLayer = L.geoJSON(counts, {
+      style: feature => ({
+        color: "#555",
+        weight: 1,
+        fillColor: countColor(countValue(feature), max),
+        fillOpacity: 0.8
+      }),
+      onEachFeature: addNeighborhoodHover
+    }).addTo(map);
+  }
+
+  function showMap(index) {
+    if (activeLayer) map.removeLayer(activeLayer);
+
+    document.getElementById("map-label").textContent =
+      ["Stores", "Hotspots", "Store counts"][index];
+
+    if (index === 0) showStoresMap();
+    if (index === 1) showHotspots();
+    if (index === 2) showCounts();
+  }
+
+  document.getElementById("map-slider").addEventListener("input", event => {
+    showMap(Number(event.target.value));
+  });
+
+  Promise.all(Object.values(files).map(url =>
+    fetch(url).then(response => {
+      if (!response.ok) throw new Error(`Could not load ${url}`);
+      return response.json();
+    })
+  )).then(([neighborhoodData, storeData, hotspotData, countData]) => {
+    neighborhoods = neighborhoodData;
+    stores = storeData;
+    hotspots = hotspotData;
+    counts = countData;
+    showMap(0);
+  }).catch(error => {
+    info._div.textContent = error.message;
+    console.error(error);
+  });
+</script>
+</body>
+</html>
+```
