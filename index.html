@@ -1,33 +1,21 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
+  <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Chicago Grocery Store Maps</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <style>
     html, body, #map { height: 100%; margin: 0; }
-    .map-control, .map-info, .map-legend {
-      background: rgba(255, 255, 255, 0.94);
-      border-radius: 4px;
-      box-shadow: 0 1px 5px rgba(0, 0, 0, 0.35);
-      font: 11px/1.35 Arial, sans-serif;
+    .map-control, .map-info {
+      background: rgba(255, 255, 255, 0.92);
       padding: 6px 8px;
+      border-radius: 4px;
+      box-shadow: 0 1px 5px #777;
+      font: 11px/1.4 Arial, sans-serif;
     }
-    .map-control { width: 190px; }
-    .map-control input { width: 100%; }
-    .map-info { max-width: 170px; min-width: 115px; }
-    .map-info strong { display: block; margin-bottom: 2px; }
-    .map-legend { line-height: 1.5; }
-    .legend-swatch {
-      display: inline-block;
-      width: 10px;
-      height: 10px;
-      margin-right: 5px;
-      border: 1px solid #777;
-      vertical-align: -1px;
-    }
-    .cart-icon { background: transparent; border: 0; }
+    .map-info { min-width: 125px; }
+    .cart-icon { width: 18px; height: 18px; }
   </style>
 </head>
 <body>
@@ -35,379 +23,221 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-  /*
-    Put these four files beside this HTML file. Each file may contain either
-    plain GeoJSON/JSON or JavaScript in the form: var data = { ... };
-
-    Files:
-      SimpChicago.js
-      WGS84GROCERYSTORE.js
-      HOTSPOT.js
-      Count Grocery Store Per Neighborhood.js
-
-    Change PROPERTY_KEYS below to match the property names in your data.
-  */
-
-  const FILES = {
-    neighborhoods: "SimpChicago.js",
-    stores: "WGS84GROCERYSTORE.js",
-    hotspots: "HOTSPOT.js",
-    counts: "Count%20Grocery%20Store%20Per%20Neighborhood.js"
-  };
-
-  const PROPERTY_KEYS = {
-    neighborhoodName: ["neighborhood", "Neighborhood", "name", "NAME"],
-    count: ["count", "Count", "grocery_count", "Grocery_Store_Count", "Grocery Stores"],
-    storeSymbol: ["value", "Value"],
-    hotspotValue: ["value", "Value", "hotspot", "HOTSPOT"]
-  };
-
+  // Keep your provided tile layer here.
   const map = L.map("map").setView([41.8781, -87.6298], 11);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: "&copy; OpenStreetMap contributors"
   }).addTo(map);
 
-  const layers = {};
-  const countByNeighborhood = new Map();
-  const infoControl = L.control({ position: "bottomleft" });
-  const legendControl = L.control({ position: "bottomright" });
+  // Put these GeoJSON files beside this HTML file.
+  const files = {
+    neighborhoods: "SimpChicago.geojson",
+    stores: "WGS84GROCERYSTORE.geojson",
+    hotspots: "HOTSPOT.geojson",
+    counts: "Count Grocery Store Per Neighborhood.geojson"
+  };
 
-  infoControl.onAdd = function () {
+  // Replace these filenames with your shopping-cart image files.
+  const cartImages = {
+    0: "SHOPCART0.png",
+    1: "SHOPCART1.png",
+    2: "SHOPCART2.png"
+  };
+
+  let neighborhoods, stores, hotspots, counts;
+  let activeLayer;
+
+  const info = L.control({ position: "bottomleft" });
+  info.onAdd = function () {
     this._div = L.DomUtil.create("div", "map-info");
-    this.show(null, null);
+    this._div.innerHTML = "Hover over a neighborhood";
     return this._div;
   };
-  infoControl.show = function (name, count) {
-    if (!this._div) return;
-    this._div.innerHTML = name
-      ? `<strong>${escapeHTML(name)}</strong>Grocery stores: ${escapeHTML(count ?? "—")}`
-      : "Hover over a neighborhood";
-  };
-  infoControl.addTo(map);
+  info.addTo(map);
 
-  const sliderControl = L.control({ position: "topright" });
-  sliderControl.onAdd = function () {
+  const slider = L.control({ position: "topright" });
+  slider.onAdd = function () {
     const div = L.DomUtil.create("div", "map-control");
     div.innerHTML = `
-      <label for="layer-slider"><strong>Map layer:</strong>
-        <span id="layer-name">Neighborhoods &amp; stores</span>
+      <label for="map-slider">Map:
+        <input id="map-slider" type="range" min="0" max="2" step="1" value="0">
       </label>
-      <input id="layer-slider" type="range" min="0" max="2" step="1" value="0"
-             aria-label="Select map layer">
-    `;
+      <span id="map-label">Stores</span>`;
     L.DomEvent.disableClickPropagation(div);
     return div;
   };
-  sliderControl.addTo(map);
+  slider.addTo(map);
 
-  function getProperty(properties, keys) {
-    for (const key of keys) {
-      if (properties && properties[key] !== undefined && properties[key] !== null) {
-        return properties[key];
-      }
+  function getProperty(feature, names, fallback = "") {
+    const props = feature.properties || {};
+    for (const name of names) {
+      if (props[name] !== undefined && props[name] !== null) return props[name];
     }
-    return null;
+    return fallback;
   }
 
-  function normalizeName(value) {
-    return String(value ?? "").trim().toLowerCase();
-  }
-
-  function escapeHTML(value) {
-    return String(value).replace(/[&<>"']/g, char => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-    })[char]);
-  }
-
-  async function loadData(url) {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Could not load ${decodeURIComponent(url)} (${response.status})`);
-    const text = await response.text();
-
-    // Accept plain JSON or a JavaScript assignment such as "var data = {...};".
-    const start = text.indexOf("{");
-    const end = text.lastIndexOf("}");
-    if (start < 0 || end < start) throw new Error(`No JSON object found in ${url}`);
-    return JSON.parse(text.slice(start, end + 1));
-  }
-
-  function featureCollection(data) {
-    if (data.type === "FeatureCollection") return data;
-    if (data.type === "Feature") {
-      return { type: "FeatureCollection", features: [data] };
+  function pointInRing(point, ring) {
+    const [x, y] = point;
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if ((yi > y) !== (yj > y) &&
+          x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
     }
-    throw new Error("Expected a GeoJSON Feature or FeatureCollection.");
+    return inside;
   }
 
-  function attachHover(layer, getName, getCount) {
-    layer.on("mouseover", event => {
-      const feature = event.target.feature;
-      const props = feature.properties || {};
-      const name = getName(props);
-      const count = getCount(props, name);
-      infoControl.show(name || "Neighborhood", count);
-      if (event.target.setStyle) {
-        event.target.setStyle({ weight: 2, color: "#222", fillOpacity: 0.75 });
-      }
-      if (event.target.bringToFront) event.target.bringToFront();
+  function pointInGeometry(point, geometry) {
+    if (!geometry) return false;
+    const { type, coordinates } = geometry;
+
+    if (type === "Polygon") {
+      return pointInRing(point, coordinates[0]) &&
+        !coordinates.slice(1).some(ring => pointInRing(point, ring));
+    }
+    if (type === "MultiPolygon") {
+      return coordinates.some(poly =>
+        pointInRing(point, poly[0]) &&
+        !poly.slice(1).some(ring => pointInRing(point, ring))
+      );
+    }
+    return false;
+  }
+
+  function countStoresInNeighborhood(feature) {
+    let total = 0;
+    stores.features.forEach(store => {
+      const geometry = store.geometry;
+      if (geometry?.type === "Point" &&
+          pointInGeometry(geometry.coordinates, feature.geometry)) total++;
     });
-    layer.on("mouseout", event => {
-      if (event.target.setStyle && event.target._baseStyle) {
-        event.target.setStyle(event.target._baseStyle);
-      }
-      infoControl.show(null, null);
+    return total;
+  }
+
+  function neighborhoodStyle() {
+    return { color: "#555", weight: 1, fillColor: "#e6e6e6", fillOpacity: 0.35 };
+  }
+
+  function addNeighborhoodHover(layer, feature) {
+    layer.on("mouseover", () => {
+      const name = getProperty(feature, ["neighborhood", "Neighborhood", "name", "NAME"], "Unknown");
+      const count = getProperty(feature, ["count", "COUNT", "store_count", "grocery_count"],
+                                countStoresInNeighborhood(feature));
+      info._div.innerHTML = `<strong>${name}</strong><br>Grocery stores: ${count}`;
+      layer.setStyle({ weight: 2, color: "#222", fillOpacity: 0.65 });
+      layer.bringToFront();
     });
-  }
-
-  function getNeighborhoodName(props) {
-    return getProperty(props, PROPERTY_KEYS.neighborhoodName);
-  }
-
-  function getCount(props, name) {
-    const ownCount = getProperty(props, PROPERTY_KEYS.count);
-    return ownCount ?? countByNeighborhood.get(normalizeName(name)) ?? "—";
-  }
-
-  function makeNeighborhoodLayer(data, fillColor) {
-    return L.geoJSON(featureCollection(data), {
-      style: feature => {
-        const style = {
-          color: "#555",
-          weight: 1,
-          fillColor: fillColor(feature.properties || {}),
-          fillOpacity: 0.65
-        };
-        return style;
-      },
-      onEachFeature: (feature, layer) => {
-        layer._baseStyle = {
-          color: "#555",
-          weight: 1,
-          fillColor: fillColor(feature.properties || {}),
-          fillOpacity: 0.65
-        };
-        attachHover(layer, getNeighborhoodName, getCount);
-      }
+    layer.on("mouseout", () => {
+      info._div.innerHTML = "Hover over a neighborhood";
+      neighborhoodsLayer.resetStyle(layer);
     });
   }
 
-  function cartIcon(value) {
-    const files = { 0: "SHOPCART0.png", 1: "SHOPCART1.png", 2: "SHOPCART2.png" };
-    const iconUrl = files[value];
-    if (!iconUrl) return null;
-    return L.icon({
-      iconUrl,
-      iconSize: [18, 18],
-      iconAnchor: [9, 9],
-      className: "cart-icon"
-    });
-  }
+  let neighborhoodsLayer;
 
-  function makeStoreLayer(data) {
-    return L.geoJSON(featureCollection(data), {
+  function showStoresMap() {
+    neighborhoodsLayer = L.geoJSON(neighborhoods, {
+      style: neighborhoodStyle,
+      onEachFeature: addNeighborhoodHover
+    });
+
+    const storeLayer = L.geoJSON(stores, {
       pointToLayer: (feature, latlng) => {
-        const value = Number(getProperty(feature.properties || {}, PROPERTY_KEYS.storeSymbol));
-        const icon = cartIcon(value);
-        return icon
-          ? L.marker(latlng, { icon })
-          : L.circleMarker(latlng, { radius: 4, color: "#333", fillColor: "#fff", fillOpacity: 1 });
-      },
-      onEachFeature: (feature, layer) => {
-        attachHover(layer, props =>
-          getNeighborhoodName(props) || getProperty(props, ["store", "Store", "name", "Name"]) || "Grocery store",
-          getCount
-        );
+        const value = Number(getProperty(feature, ["value", "Value", "symbol"], -1));
+        const url = cartImages[value];
+        if (!url) return L.circleMarker(latlng, { radius: 4, color: "#333" });
+
+        return L.marker(latlng, {
+          icon: L.icon({
+            iconUrl: url,
+            iconSize: [18, 18],
+            iconAnchor: [9, 9],
+            className: "cart-icon"
+          })
+        });
       }
     });
+
+    activeLayer = L.featureGroup([neighborhoodsLayer, storeLayer]).addTo(map);
   }
 
-  function makeHotspotLayer(data) {
-    const features = featureCollection(data).features;
-    const values = features
-      .map(f => Number(getProperty(f.properties || {}, PROPERTY_KEYS.hotspotValue)))
-      .filter(Number.isFinite);
-    const sorted = [...values].sort((a, b) => a - b);
-    const lowLimit = sorted.length ? sorted[Math.floor((sorted.length - 1) / 3)] : 0;
-    const highLimit = sorted.length ? sorted[Math.floor((sorted.length - 1) * 2 / 3)] : 0;
+  function hotspotColor(feature) {
+    const value = Number(getProperty(feature, ["value", "VALUE", "hotspot", "zscore", "score"], 0));
+    if (value > 0) return "#d7191c";
+    if (value < 0) return "#2c7bb6";
+    return "#999999";
+  }
 
-    function colorFor(value) {
-      if (!Number.isFinite(value)) return "#9e9e9e";
-      if (value < lowLimit) return "#2166ac";
-      if (value > highLimit) return "#b2182b";
-      return "#9e9e9e";
-    }
-
-    return L.geoJSON(featureCollection(data), {
+  function showHotspots() {
+    activeLayer = L.geoJSON(hotspots, {
       style: feature => ({
-        color: colorFor(Number(getProperty(feature.properties || {}, PROPERTY_KEYS.hotspotValue))),
-        fillColor: colorFor(Number(getProperty(feature.properties || {}, PROPERTY_KEYS.hotspotValue))),
+        color: hotspotColor(feature),
+        fillColor: hotspotColor(feature),
         weight: 1,
         fillOpacity: 0.65
       }),
-      pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
-        radius: 6,
-        color: colorFor(Number(getProperty(feature.properties || {}, PROPERTY_KEYS.hotspotValue))),
-        fillColor: colorFor(Number(getProperty(feature.properties || {}, PROPERTY_KEYS.hotspotValue))),
+      onEachFeature: addNeighborhoodHover
+    }).addTo(map);
+  }
+
+  function countValue(feature) {
+    return Number(getProperty(feature, ["count", "COUNT", "grocery_count", "store_count"], 0));
+  }
+
+  function countColor(value, max) {
+    // Color-blind-friendly blue-to-yellow scale; class breaks are in steps of five.
+    const colors = ["#f7f7f7", "#d9eef2", "#a6dbe4", "#73c6cf",
+                    "#4a9eaa", "#287271", "#e6c84f", "#f0a202"];
+    const classIndex = Math.min(Math.floor(value / 5), colors.length - 1);
+    return value > max ? colors[colors.length - 1] : colors[classIndex];
+  }
+
+  function showCounts() {
+    const max = Math.max(0, ...counts.features.map(countValue));
+    activeLayer = L.geoJSON(counts, {
+      style: feature => ({
+        color: "#555",
+        weight: 1,
+        fillColor: countColor(countValue(feature), max),
         fillOpacity: 0.8
       }),
-      onEachFeature: (feature, layer) => {
-        layer._baseStyle = {
-          color: colorFor(Number(getProperty(feature.properties || {}, PROPERTY_KEYS.hotspotValue))),
-          fillColor: colorFor(Number(getProperty(feature.properties || {}, PROPERTY_KEYS.hotspotValue))),
-          weight: 1,
-          fillOpacity: 0.65
-        };
-        attachHover(layer, getNeighborhoodName, getCount);
-      }
-    });
+      onEachFeature: addNeighborhoodHover
+    }).addTo(map);
   }
 
-  // Natural-breaks (Jenks) classification into five classes.
-  function jenksBreaks(values, classCount) {
-    const data = values.filter(Number.isFinite).sort((a, b) => a - b);
-    if (!data.length) return [];
-    const k = Math.min(classCount, data.length);
-    const n = data.length;
-    const lower = Array.from({ length: n + 1 }, () => Array(k + 1).fill(0));
-    const variance = Array.from({ length: n + 1 }, () => Array(k + 1).fill(Infinity));
+  function showMap(index) {
+    if (activeLayer) map.removeLayer(activeLayer);
 
-    for (let c = 1; c <= k; c++) {
-      lower[1][c] = 1;
-      variance[1][c] = 0;
-    }
+    document.getElementById("map-label").textContent =
+      ["Stores", "Hotspots", "Store counts"][index];
 
-    for (let length = 2; length <= n; length++) {
-      let sum = 0, sumSquares = 0, weight = 0;
-      for (let offset = 1; offset <= length; offset++) {
-        const index = length - offset + 1;
-        const value = data[index - 1];
-        weight++;
-        sum += value;
-        sumSquares += value * value;
-        const currentVariance = sumSquares - (sum * sum) / weight;
-        const previousIndex = index - 1;
-        if (previousIndex !== 0) {
-          for (let c = 2; c <= k; c++) {
-            const candidate = currentVariance + variance[previousIndex][c - 1];
-            if (candidate < variance[length][c]) {
-              lower[length][c] = index;
-              variance[length][c] = candidate;
-            }
-          }
-        }
-      }
-      lower[length][1] = 1;
-      variance[length][1] = sumSquares - (sum * sum) / weight;
-    }
-
-    const breaks = Array(k + 1);
-    breaks[0] = data[0];
-    breaks[k] = data[n - 1];
-    let length = n;
-    for (let c = k; c >= 2; c--) {
-      const index = lower[length][c] || 1;
-      breaks[c - 1] = data[index - 1];
-      length = index - 1;
-    }
-    return breaks;
+    if (index === 0) showStoresMap();
+    if (index === 1) showHotspots();
+    if (index === 2) showCounts();
   }
 
-  const colorBlindPalette = ["#f7fbff", "#c6dbef", "#6baed6", "#2171b5", "#08306b"];
-
-  function createCountColorFunction(data) {
-    const features = featureCollection(data).features;
-    const counts = features.map(feature =>
-      Number(getProperty(feature.properties || {}, PROPERTY_KEYS.count))
-    );
-    const breaks = jenksBreaks(counts, 5);
-
-    return props => {
-      const value = Number(getProperty(props, PROPERTY_KEYS.count));
-      if (!Number.isFinite(value) || !breaks.length) return "#bdbdbd";
-      let classIndex = 0;
-      while (classIndex < breaks.length - 2 && value > breaks[classIndex + 1]) classIndex++;
-      return colorBlindPalette[classIndex];
-    };
-  }
-
-  function showLayer(index) {
-    Object.values(layers).forEach(layer => {
-      if (map.hasLayer(layer)) map.removeLayer(layer);
-    });
-
-    const names = ["Neighborhoods & stores", "Hotspots", "Grocery count"];
-    document.getElementById("layer-name").textContent = names[index];
-    layers[["neighborhoods", "hotspots", "counts"][index]].addTo(map);
-    updateLegend(index);
-  }
-
-  function updateLegend(index) {
-    if (map.hasControl(legendControl)) map.removeControl(legendControl);
-    legendControl.onAdd = function () {
-      const div = L.DomUtil.create("div", "map-legend");
-      if (index === 1) {
-        div.innerHTML =
-          '<span class="legend-swatch" style="background:#b2182b"></span>High<br>' +
-          '<span class="legend-swatch" style="background:#9e9e9e"></span>Neutral<br>' +
-          '<span class="legend-swatch" style="background:#2166ac"></span>Low';
-      } else if (index === 2) {
-        div.innerHTML = colorBlindPalette.map((color, i) =>
-          `<div><span class="legend-swatch" style="background:${color}"></span>Class ${i + 1}</div>`
-        ).join("");
-      } else {
-        div.innerHTML = "Neighborhoods and grocery stores";
-      }
-      return div;
-    };
-    legendControl.addTo(map);
-  }
-
-  document.addEventListener("input", event => {
-    if (event.target.id === "layer-slider") showLayer(Number(event.target.value));
+  document.getElementById("map-slider").addEventListener("input", event => {
+    showMap(Number(event.target.value));
   });
 
-  Promise.all([
-    loadData(FILES.neighborhoods),
-    loadData(FILES.stores),
-    loadData(FILES.hotspots),
-    loadData(FILES.counts)
-  ]).then(([neighborhoods, stores, hotspots, counts]) => {
-    for (const feature of featureCollection(counts).features) {
-      const props = feature.properties || {};
-      const name = getNeighborhoodName(props);
-      const count = getProperty(props, PROPERTY_KEYS.count);
-      if (name !== null && count !== null) {
-        countByNeighborhood.set(normalizeName(name), count);
-      }
-    }
-
-    const countColor = createCountColorFunction(counts);
-
-    layers.neighborhoods = L.layerGroup([
-      makeNeighborhoodLayer(neighborhoods, () => "#d9e3ea"),
-      makeStoreLayer(stores)
-    ]);
-    layers.hotspots = makeHotspotLayer(hotspots);
-    layers.counts = makeNeighborhoodLayer(counts, countColor);
-
-    showLayer(0);
+  Promise.all(Object.values(files).map(url =>
+    fetch(url).then(response => {
+      if (!response.ok) throw new Error(`Could not load ${url}`);
+      return response.json();
+    })
+  )).then(([neighborhoodData, storeData, hotspotData, countData]) => {
+    neighborhoods = neighborhoodData;
+    stores = storeData;
+    hotspots = hotspotData;
+    counts = countData;
+    showMap(0);
   }).catch(error => {
+    info._div.textContent = error.message;
     console.error(error);
-    const message = L.control({ position: "topleft" });
-    message.onAdd = () => {
-      const div = L.DomUtil.create("div", "map-info");
-      div.textContent = `Data loading error: ${error.message}`;
-      return div;
-    };
-    message.addTo(map);
   });
 </script>
 </body>
 </html>
-
-    alert(`Data loading error: ${error.message}`);
-  });
-</script>
-</body>
-</html>
+    
