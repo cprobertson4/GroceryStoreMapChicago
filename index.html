@@ -77,23 +77,23 @@
     2: "SHOPCART2.png"
   };
 
-  // Customize the title and subtitle for each of the 3 maps here
+  
   const mapTitles = [
     {
       title: "Chicago Grocery Store Locations",
-      subtitle: "Distribution of grocery stores across Chicago neighborhoods"
+      subtitle: "Distribution of grocery stores across Chicago neighborhoods according to Chicago Data Portal data 2020"
     },
     {
       title: "Grocery Store Spatial Hotspots",
-      subtitle: "Getis-Ord Gi* hot and cold spot clustering analysis"
+      subtitle: "Getis-Ord Gi - hot and cold spot clustering analysis within 1 mile using CDP data 2020"
     },
     {
       title: "Grocery Stores per Neighborhood",
-      subtitle: "Total grocery store count by Chicago neighborhood"
+      subtitle: "Total grocery store count by Chicago neighborhood using Chicago data portal data 2020"
     }
   ];
 
-  // Customize the legend labels for New_status (0, 1, 2) here
+  
   const storeStatusLabels = {
     0: "Closed / Inactive (0)",
     1: "Existing Store (1)",
@@ -177,7 +177,7 @@
         { color: "#e6c84f", label: "12 – 13 stores" },
         { color: "#f0a202", label: "14+ stores" }
       ];
-      legend._div.innerHTML = `<h4>Stores per Neighborhood</h4>` +
+      legend._div.innerHTML = `<h4>CDP - Stores per Neighborhood</h4>` +
         classes.map(c => `<div class="legend-item"><span class="legend-swatch" style="background:${c.color}"></span>${c.label}</div>`).join("");
     }
   }
@@ -250,7 +250,7 @@
       layer.bringToFront();
     });
     layer.on("mouseout", () => {
-      info._div.innerHTML = "Hover over a neighborhood";
+      info._div.innerHTML = "Hover over a neighborhood for info";
       const group = getGroup();
       if (group && group.resetStyle) {
         group.resetStyle(layer);
