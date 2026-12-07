@@ -172,24 +172,33 @@
   }
 
   function hotspotColor(feature) {
-    const zScore = Number(getProperty(feature, ["GiZScore", "Gi_Bin", "zscore"], 0));
-    if (zScore > 1.65) return "#d7191c";
-    if (zScore < -1.65) return "#2c7bb6";
-    return "#999999";
+    const bin = Number(getProperty(feature, ["Gi_Bin"], 0));
+    if (bin === 3) return "#b2182b";   // Hot Spot - 99% Confidence
+    if (bin === 2) return "#ef8a62";   // Hot Spot - 95% Confidence
+    if (bin === 1) return "#fddbc7";   // Hot Spot - 90% Confidence
+    if (bin === -1) return "#d1e5f0";  // Cold Spot - 90% Confidence
+    if (bin === -2) return "#67a9cf";  // Cold Spot - 95% Confidence
+    if (bin === -3) return "#2166ac";  // Cold Spot - 99% Confidence
+    return "#cccccc";                  // Not Significant
   }
 
   function showHotspots() {
+    if (!hotspots || !hotspots.features || hotspots.features.length === 0) {
+      info._div.innerHTML = "<span style='color:red;'>HOTSPOT.json has 0 features.</span>";
+      return;
+    }
     const hotspotLayer = L.geoJSON(hotspots, {
       style: feature => ({
-        color: hotspotColor(feature),
+        color: "#666",
         fillColor: hotspotColor(feature),
-        weight: 1,
-        fillOpacity: 0.65
+        weight: 0.5,
+        fillOpacity: 0.7
       }),
       onEachFeature: (feature, layer) => addNeighborhoodHover(layer, feature, hotspotLayer)
     });
     activeLayer = hotspotLayer.addTo(map);
   }
+
 
   function countValue(feature) {
     return Number(getProperty(feature, ["OverLAP_BY_NEIGHBORHOOD", "count", "COUNT"], 0));
@@ -216,16 +225,22 @@
     activeLayer = countsLayer.addTo(map);
   }
 
-  function showMap(index) {
-    if (activeLayer) map.removeLayer(activeLayer);
+    function showMap(index) {
+    try {
+      if (activeLayer) map.removeLayer(activeLayer);
 
-    document.getElementById("map-label").textContent =
-      ["Stores", "Hotspots", "Store counts"][index];
+      document.getElementById("map-label").textContent =
+        ["Stores", "Hotspots", "Store counts"][index];
 
-    if (index === 0) showStoresMap();
-    if (index === 1) showHotspots();
-    if (index === 2) showCounts();
+      if (index === 0) showStoresMap();
+      if (index === 1) showHotspots();
+      if (index === 2) showCounts();
+    } catch (err) {
+      info._div.innerHTML = `<span style="color:red;">Map ${index} error: ${err.message}</span>`;
+      console.error(err);
+    }
   }
+
 
   document.getElementById("map-slider").addEventListener("input", event => {
     showMap(Number(event.target.value));
