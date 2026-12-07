@@ -7,14 +7,49 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <style>
     html, body, #map { height: 100%; margin: 0; }
-    .map-control, .map-info {
-      background: rgba(255, 255, 255, 0.92);
-      padding: 6px 8px;
+    .map-control, .map-info, .map-title, .map-legend {
+      background: rgba(255, 255, 255, 0.94);
+      padding: 8px 10px;
       border-radius: 4px;
       box-shadow: 0 1px 5px #777;
       font: 11px/1.4 Arial, sans-serif;
+      color: #222;
     }
-    .map-info { min-width: 125px; }
+    .map-title {
+      max-width: 310px;
+    }
+    .map-title h2 {
+      margin: 0 0 2px;
+      font-size: 15px;
+      color: #111;
+    }
+    .map-title p {
+      margin: 0;
+      font-size: 11px;
+      color: #555;
+    }
+    .map-info { min-width: 140px; }
+    .map-legend h4 {
+      margin: 0 0 5px;
+      font-size: 12px;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 3px;
+    }
+    .legend-swatch {
+      width: 14px;
+      height: 14px;
+      border: 1px solid #666;
+      flex-shrink: 0;
+    }
+    .legend-icon {
+      width: 16px;
+      height: 16px;
+      object-fit: contain;
+    }
     .cart-icon { width: 18px; height: 18px; }
   </style>
 </head>
@@ -42,9 +77,39 @@
     2: "SHOPCART2.png"
   };
 
+  // Customize the title and subtitle for each of the 3 maps here
+  const mapTitles = [
+    {
+      title: "Chicago Grocery Store Locations",
+      subtitle: "Distribution of grocery stores across Chicago neighborhoods"
+    },
+    {
+      title: "Grocery Store Spatial Hotspots",
+      subtitle: "Getis-Ord Gi* hot and cold spot clustering analysis"
+    },
+    {
+      title: "Grocery Stores per Neighborhood",
+      subtitle: "Total grocery store count by Chicago neighborhood"
+    }
+  ];
+
+  // Customize the legend labels for New_status (0, 1, 2) here
+  const storeStatusLabels = {
+    0: "Closed / Inactive (0)",
+    1: "Existing Store (1)",
+    2: "New Store (2)"
+  };
+
   let neighborhoods, stores, hotspots, counts;
   let activeLayer;
   let neighborhoodsLayer;
+
+  const titleControl = L.control({ position: "topleft" });
+  titleControl.onAdd = function () {
+    this._div = L.DomUtil.create("div", "map-title");
+    return this._div;
+  };
+  titleControl.addTo(map);
 
   const info = L.control({ position: "bottomleft" });
   info.onAdd = function () {
@@ -53,6 +118,13 @@
     return this._div;
   };
   info.addTo(map);
+
+  const legend = L.control({ position: "bottomright" });
+  legend.onAdd = function () {
+    this._div = L.DomUtil.create("div", "map-legend");
+    return this._div;
+  };
+  legend.addTo(map);
 
   const slider = L.control({ position: "topright" });
   slider.onAdd = function () {
