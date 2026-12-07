@@ -117,7 +117,7 @@
     return { color: "#555", weight: 1, fillColor: "#e6e6e6", fillOpacity: 0.35 };
   }
 
-  function addNeighborhoodHover(layer, feature, targetGroup) {
+  function addNeighborhoodHover(layer, feature, getGroup) {
     layer.on("mouseover", () => {
       const name = getProperty(feature, ["pri_neigh", "sec_neigh", "neighborhood", "NAME"], "Grid Cell");
       const count = getProperty(
@@ -136,14 +136,17 @@
     });
     layer.on("mouseout", () => {
       info._div.innerHTML = "Hover over a neighborhood";
-      if (targetGroup) targetGroup.resetStyle(layer);
+      const group = getGroup();
+      if (group && group.resetStyle) {
+        group.resetStyle(layer);
+      }
     });
   }
 
   function showStoresMap() {
     neighborhoodsLayer = L.geoJSON(neighborhoods, {
       style: neighborhoodStyle,
-      onEachFeature: (feature, layer) => addNeighborhoodHover(layer, feature, neighborhoodsLayer)
+      onEachFeature: (feature, layer) => addNeighborhoodHover(layer, feature, () => neighborhoodsLayer)
     });
 
     const storeLayer = L.geoJSON(stores, {
@@ -173,13 +176,13 @@
 
   function hotspotColor(feature) {
     const bin = Number(getProperty(feature, ["Gi_Bin"], 0));
-    if (bin === 3) return "#b2182b";   // Hot Spot - 99% Confidence
-    if (bin === 2) return "#ef8a62";   // Hot Spot - 95% Confidence
-    if (bin === 1) return "#fddbc7";   // Hot Spot - 90% Confidence
-    if (bin === -1) return "#d1e5f0";  // Cold Spot - 90% Confidence
-    if (bin === -2) return "#67a9cf";  // Cold Spot - 95% Confidence
-    if (bin === -3) return "#2166ac";  // Cold Spot - 99% Confidence
-    return "#cccccc";                  // Not Significant
+    if (bin === 3) return "#b2182b";
+    if (bin === 2) return "#ef8a62";
+    if (bin === 1) return "#fddbc7";
+    if (bin === -1) return "#d1e5f0";
+    if (bin === -2) return "#67a9cf";
+    if (bin === -3) return "#2166ac";
+    return "#cccccc";
   }
 
   function showHotspots() {
@@ -187,18 +190,18 @@
       info._div.innerHTML = "<span style='color:red;'>HOTSPOT.json has 0 features.</span>";
       return;
     }
-    const hotspotLayer = L.geoJSON(hotspots, {
+    let hotspotLayer;
+    hotspotLayer = L.geoJSON(hotspots, {
       style: feature => ({
         color: "#666",
         fillColor: hotspotColor(feature),
         weight: 0.5,
         fillOpacity: 0.7
       }),
-      onEachFeature: (feature, layer) => addNeighborhoodHover(layer, feature, hotspotLayer)
+      onEachFeature: (feature, layer) => addNeighborhoodHover(layer, feature, () => hotspotLayer)
     });
     activeLayer = hotspotLayer.addTo(map);
   }
-
 
   function countValue(feature) {
     return Number(getProperty(feature, ["OverLAP_BY_NEIGHBORHOOD", "count", "COUNT"], 0));
@@ -212,20 +215,25 @@
   }
 
   function showCounts() {
+    if (!counts || !counts.features || counts.features.length === 0) {
+      info._div.innerHTML = "<span style='color:red;'>CountGrocery.json has 0 features.</span>";
+      return;
+    }
     const max = Math.max(0, ...counts.features.map(countValue));
-    const countsLayer = L.geoJSON(counts, {
+    let countsLayer;
+    countsLayer = L.geoJSON(counts, {
       style: feature => ({
         color: "#555",
         weight: 1,
         fillColor: countColor(countValue(feature), max),
         fillOpacity: 0.8
       }),
-      onEachFeature: (feature, layer) => addNeighborhoodHover(layer, feature, countsLayer)
+      onEachFeature: (feature, layer) => addNeighborhoodHover(layer, feature, () => countsLayer)
     });
     activeLayer = countsLayer.addTo(map);
   }
 
-    function showMap(index) {
+  function showMap(index) {
     try {
       if (activeLayer) map.removeLayer(activeLayer);
 
@@ -240,7 +248,6 @@
       console.error(err);
     }
   }
-
 
   document.getElementById("map-slider").addEventListener("input", event => {
     showMap(Number(event.target.value));
