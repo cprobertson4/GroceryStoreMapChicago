@@ -137,7 +137,50 @@
     L.DomEvent.disableClickPropagation(div);
     return div;
   };
-  slider.addTo(map);
+   slider.addTo(map);
+
+  function updateTitle(index) {
+    titleControl._div.innerHTML = `
+      <h2>${mapTitles[index].title}</h2>
+      <p>${mapTitles[index].subtitle}</p>
+    `;
+  }
+
+  function updateLegend(index) {
+    if (index === 0) {
+      legend._div.innerHTML = `
+        <h4>Grocery Stores</h4>
+        <div class="legend-item"><img class="legend-icon" src="${cartImages[0]}"> ${storeStatusLabels[0]}</div>
+        <div class="legend-item"><img class="legend-icon" src="${cartImages[1]}"> ${storeStatusLabels[1]}</div>
+        <div class="legend-item"><img class="legend-icon" src="${cartImages[2]}"> ${storeStatusLabels[2]}</div>
+      `;
+    } else if (index === 1) {
+      const bins = [
+        { color: "#b2182b", label: "Hot Spot (99% Confidence)" },
+        { color: "#ef8a62", label: "Hot Spot (95% Confidence)" },
+        { color: "#fddbc7", label: "Hot Spot (90% Confidence)" },
+        { color: "#cccccc", label: "Not Significant" },
+        { color: "#d1e5f0", label: "Cold Spot (90% Confidence)" },
+        { color: "#67a9cf", label: "Cold Spot (95% Confidence)" },
+        { color: "#2166ac", label: "Cold Spot (99% Confidence)" }
+      ];
+      legend._div.innerHTML = `<h4>Hotspot Analysis (Gi*)</h4>` +
+        bins.map(b => `<div class="legend-item"><span class="legend-swatch" style="background:${b.color}"></span>${b.label}</div>`).join("");
+    } else if (index === 2) {
+      const classes = [
+        { color: "#f7f7f7", label: "0 – 1 stores" },
+        { color: "#d9eef2", label: "2 – 3 stores" },
+        { color: "#a6dbe4", label: "4 – 5 stores" },
+        { color: "#73c6cf", label: "6 – 7 stores" },
+        { color: "#4a9eaa", label: "8 – 9 stores" },
+        { color: "#287271", label: "10 – 11 stores" },
+        { color: "#e6c84f", label: "12 – 13 stores" },
+        { color: "#f0a202", label: "14+ stores" }
+      ];
+      legend._div.innerHTML = `<h4>Stores per Neighborhood</h4>` +
+        classes.map(c => `<div class="legend-item"><span class="legend-swatch" style="background:${c.color}"></span>${c.label}</div>`).join("");
+    }
+  }
 
   function getProperty(feature, names, fallback = "") {
     const props = feature.properties || {};
@@ -312,6 +355,9 @@
       document.getElementById("map-label").textContent =
         ["Stores", "Hotspots", "Store counts"][index];
 
+      updateTitle(index);
+      updateLegend(index);
+
       if (index === 0) showStoresMap();
       if (index === 1) showHotspots();
       if (index === 2) showCounts();
@@ -320,6 +366,7 @@
       console.error(err);
     }
   }
+
 
   document.getElementById("map-slider").addEventListener("input", event => {
     showMap(Number(event.target.value));
